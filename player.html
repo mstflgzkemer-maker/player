@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Power Sinema | Pro HLS Bypass</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        :root {
+            --bg: #050505;
+            --side: #101010;
+            --accent: #ff0000;
+            --text: #ffffff;
+        }
+        body { margin: 0; font-family: sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        /* SOL PANEL */
+        .sidebar { width: 300px; background: var(--side); border-right: 1px solid #222; display: flex; flex-direction: column; }
+        .search-box { padding: 15px; border-bottom: 1px solid #222; }
+        .search-box input { width: 100%; padding: 10px; background: #222; border: none; color: white; border-radius: 5px; }
+        .cat-list { flex: 1; overflow-y: auto; padding: 10px; }
+        .cat-item { width: 100%; padding: 12px; text-align: left; background: none; border: none; color: #888; cursor: pointer; border-radius: 5px; margin-bottom: 2px; transition: 0.2s; }
+        .cat-item:hover, .cat-item.active { background: var(--accent); color: white; }
+
+        /* SAĞ PANEL */
+        .main { flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
+        .player-container { background: #000; padding: 20px; position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #222; }
+        .video-wrapper { width: 100%; max-width: 850px; margin: 0 auto; aspect-ratio: 16/9; background: #000; border-radius: 10px; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); border: 1px solid #333; }
+        video { width: 100%; height: 100%; }
+
+        .movie-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 15px; padding: 20px; }
+        .card { background: #151515; border-radius: 8px; overflow: hidden; cursor: pointer; transition: 0.3s; border: 1px solid transparent; }
+        .card:hover { transform: scale(1.05); border-color: var(--accent); }
+        .card img { width: 100%; height: 200px; object-fit: cover; }
+        .card p { padding: 8px; font-size: 0.8rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .spinner { width: 30px; height: 30px; border: 3px solid #333; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s infinite linear; margin: 20px auto; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <div style="padding: 20px; font-weight: 900; color: var(--accent); font-size: 1.2rem; border-bottom: 1px solid #222;">POWER SİNEMA</div>
+    <div class="search-box"><input type="text" id="searchInput" placeholder="Film ara..."></div>
+    <div id="catList" class="cat-list"></div>
+</div>
+
+<div class="main" id="mainScroll">
+    <div class="player-container">
+        <div class="video-wrapper">
+            <video id="video" controls></video>
+        </div>
+        <div id="title" style="text-align: center; margin-top: 10px; font-weight: bold; color: var(--accent);"></div>
+    </div>
+
+    <div id="movieGrid" class="movie-grid"></div>
+    <div id="loader" class="spinner" style="display: none;"></div>
+</div>
+
+<script>
+    // CORS Proxy Listesi (Eğer biri çalışmazsa diğerine geçebilirsin)
+    const PROXY = "https://cors-anywhere.herokuapp.com/"; 
+    // Not: cors-anywhere bazen geçici erişim izni ister (https://cors-anywhere.herokuapp.com/corsdemo adresine gidip butona basmalısın)
+    // Alternatif olarak kendi proxy'ni kurabilirsin.
+
+    const M3U_URL = 'https://raw.githubusercontent.com/GitLatte/patr0n/refs/heads/site/lists/power-sinema.m3u';
+    let allMovies = [], filteredMovies = [], categories = {};
+    let index = 0; const step = 40;
+    const video = document.getElementById('video');
+    let hls = null;
+
+    async function start() {
+        try {
+            const res = await fetch(M3U_URL);
+            const data = await res.text();
+            parse(data);
+        } catch (e) { alert("M3U listesi yüklenemedi!"); }
+    }
+
+    function parse(data) {
+        const lines = data.split('\n');
+        let item = null;
+        lines.forEach(l => {
+            if (l.startsWith('#EXTINF:')) {
+                const g = l.match(/group-title="([^"]+)"/)?.[1]?.replace(/[✨]/g, '').trim() || 'Genel';
+                const img = l.match(/tvg-logo="([^"]+)"/)?.[1] || '';
+                const name = l.split(',')[1]?.trim() || 'İsimsiz';
+                item = { name, img, g };
+                categories[g] = (categories[g] || 0) + 1;
+            } else if (l.startsWith('http') && item) {
+                item.url = l.trim();
+                allMovies.push(item);
+                item = null;
+            }
+        });
+        buildCats();
+        setFilter('Hepsi');
+    }
+
+    function buildCats() {
+        const container = document.getElementById('catList');
+        container.innerHTML = `<button class="cat-item active" onclick="setFilter('Hepsi', this)">Hepsi (${allMovies.length})</button>`;
+        Object.keys(categories).sort().forEach(c => {
+            container.innerHTML += `<button class="cat-item" onclick="setFilter('${c}', this)">${c} (${categories[c]})</button>`;
+        });
+    }
+
+    function setFilter(c, btn) {
+        if(btn) { 
+            document.querySelectorAll('.cat-item').forEach(x => x.classList.remove('active'));
+            btn.classList.add('active');
+        }
+        filteredMovies = c === 'Hepsi' ? allMovies : allMovies.filter(m => m.g === c);
+        index = 0;
+        document.getElementById('movieGrid').innerHTML = '';
+        loadMore();
+    }
+
+    function loadMore() {
+        const grid = document.getElementById('movieGrid');
+        const chunk = filteredMovies.slice(index, index + step);
+        chunk.forEach(m => {
+            const div = document.createElement('div');
+            div.className = 'card';
+            div.innerHTML = `<img src="${m.img}" loading="lazy"><p>${m.name}</p>`;
+            div.onclick = () => play(m);
+            grid.appendChild(div);
+        });
+        index += step;
+    }
+
+    function play(m) {
+        document.getElementById('title').innerText = m.name;
+        document.getElementById('mainScroll').scrollTo({top: 0, behavior: 'smooth'});
+
+        if (hls) hls.destroy();
+
+        // Vidmoly'nin .gif uzantılı HLS linklerini VLC gibi "ham" okumak için
+        if (Hls.isSupported()) {
+            hls = new Hls({
+                enableWorker: true,
+                xhrSetup: function(xhr, url) {
+                    // Bazı sunucular referer kontrolü yapar, tarayıcıda bunu değiştirmek zordur
+                    // ama Proxy üzerinden halledilebilir.
+                }
+            });
+            
+            // Eğer doğrudan link açılmazsa, linkin başına PROXY ekleyerek dene:
+            // hls.loadSource(PROXY + m.url);
+            hls.loadSource(m.url); 
+            
+            hls.attachMedia(video);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+            
+            hls.on(Hls.Events.ERROR, (e, data) => {
+                if (data.fatal) {
+                    console.warn("Düz link başarısız, Proxy deneniyor...");
+                    hls.loadSource(PROXY + m.url); // Hata verirse proxy ile tekrar dene
+                }
+            });
+        }
+    }
+
+    document.getElementById('mainScroll').onscroll = function() {
+        if(this.scrollTop + this.clientHeight >= this.scrollHeight - 200) loadMore();
+    };
+
+    document.getElementById('searchInput').oninput = function() {
+        const val = this.value.toLowerCase();
+        filteredMovies = allMovies.filter(m => m.name.toLowerCase().includes(val));
+        index = 0; document.getElementById('movieGrid').innerHTML = ''; loadMore();
+    };
+
+    start();
+</script>
+</body>
+</html>
