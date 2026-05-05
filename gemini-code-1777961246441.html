@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kemer İlkokulu Turnuva Sistemi v4</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- html2canvas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; }
+        .group-tab-active { border-bottom: 3px solid #1e40af; color: #1e40af; font-weight: bold; background-color: #eff6ff; }
+        
+        /* Instagram Dış Kapsayıcı */
+        .export-wrapper { transform-origin: top center; transition: all 0.3s ease; }
+        
+        /* Asıl Instagram Çıktı Alanı */
+        .insta-capture-area { position: relative; overflow: hidden; color: white; }
+        .insta-capture-area.post { width: 1080px; height: 1080px; }
+        .insta-capture-area.story { width: 1080px; height: 1920px; }
+        
+        /* Arka plan süslemesi */
+        .insta-bg-icon { position: absolute; right: -10%; bottom: -5%; font-size: 800px; opacity: 0.05; transform: rotate(-15deg); pointer-events: none; }
+        
+        /* Kaydırma çubuğu */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px;}
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen pb-20">
+        <!-- Header & Logo -->
+        <header class="bg-white shadow-md border-b-4 border-blue-800">
+            <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+                <div class="flex items-center gap-4">
+                    <img src="logo.png" alt="Okul Logosu" class="h-16 w-16 object-contain border rounded-full bg-gray-50" onerror="this.src='https://via.placeholder.com/64?text=LOGO'">
+                    <div>
+                        <h1 class="text-2xl font-bold text-blue-900">Kemer İlkokulu</h1>
+                        <p class="text-sm font-medium text-gray-500 uppercase tracking-widest">Sınıflar Arası Futbol Turnuvası</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button @click="resetData" class="text-xs text-red-500 hover:bg-red-50 px-2 py-1 rounded transition border border-red-200">Sistemi Sıfırla</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="max-w-7xl mx-auto px-4 py-6">
+            <!-- Ana Sekmeler (Sınıf Seviyeleri) -->
+            <div class="flex flex-wrap gap-2 mb-4 bg-gray-200 p-1 rounded-xl w-fit items-center">
+                <button v-for="grade in Object.keys(db)" :key="grade" 
+                    @click="activeGrade = grade; activeGroupId = db[grade].groups[0]?.id" 
+                    :class="['px-6 py-2 rounded-lg font-bold transition', activeGrade === grade ? 'bg-blue-800 text-white shadow-md' : 'text-gray-600 hover:bg-gray-300']">
+                    {{ grade }}. SINIFLAR
+                </button>
+                <button @click="addNewGrade" class="px-4 py-2 rounded-lg font-bold text-gray-500 hover:bg-gray-300 transition text-sm">
+                    <i class="fa-solid fa-plus"></i> Yeni Sınıf Ekle
+                </button>
+
+                <div class="h-6 w-px bg-gray-400 mx-2"></div>
+
+                <button @click="activeGrade = 'insta'" :class="['px-6 py-2 rounded-lg font-bold transition flex items-center gap-2', activeGrade === 'insta' ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-md' : 'bg-gray-800 text-white hover:bg-gray-700']">
+                    <i class="fa-brands fa-instagram text-xl"></i> PAYLAŞIM MERKEZİ
+                </button>
+            </div>
+
+            <!-- Tema Seçimi (Instagram Hariç) -->
+            <div v-if="activeGrade !== 'insta' && db[activeGrade]" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200 mb-6 flex items-center gap-4">
+                <span class="text-sm font-bold text-gray-600"><i class="fa-solid fa-palette text-blue-500 mr-1"></i> Bu Sınıf İçin Tema:</span>
+                <select v-model="db[activeGrade].theme" class="border border-gray-300 rounded-lg p-1.5 text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none cursor-pointer">
+                    <option v-for="theme in themes" :value="theme.id">{{ theme.name }}</option>
+                </select>
+                <span class="text-xs text-gray-400 italic border-l pl-4">Seçilen tema, Instagram çıktılarında arka plan ve renkleri belirler.</span>
+                <button @click="deleteGrade" class="ml-auto text-xs text-red-500 hover:bg-red-50 border border-red-200 px-3 py-1.5 rounded"><i class="fa-solid fa-trash mr-1"></i>Bu Sınıf Seviyesini Sil</button>
+            </div>
+
+            <!-- Turnuva Yönetim Alanı -->
+            <div v-if="activeGrade !== 'insta' && db[activeGrade]">
+                <!-- Grup ve Final Sekmeleri -->
+                <div class="flex items-center gap-2 mb-6 overflow-x-auto pb-2 border-b border-gray-300">
+                    <button v-for="group in currentGradeData.groups" :key="group.id" 
+                        @click="activeGroupId = group.id"
+                        :class="['px-5 py-2 whitespace-nowrap transition rounded-t-lg', activeGroupId === group.id ? 'group-tab-active' : 'text-gray-500 hover:bg-gray-100']">
+                        {{ group.name }}
+                    </button>
+                    
+                    <button @click="addNewGroup" class="bg-gray-100 text-gray-600 px-3 py-1.5 rounded-md text-sm font-bold hover:bg-gray-200 mx-2 border border-gray-200">
+                        <i class="fa-solid fa-plus"></i> Grup
+                    </button>
+
+                    <!-- FİNALLER Sekmesi -->
+                    <button @click="activeGroupId = 'finals'"
+                        :class="['px-6 py-2 whitespace-nowrap transition rounded-t-lg ml-auto uppercase border-x border-t', activeGroupId === 'finals' ? 'bg-yellow-400 text-black font-black border-yellow-500 shadow-sm' : 'bg-white text-yellow-600 font-bold border-gray-200 hover:bg-yellow-50']">
+                        <i class="fa-solid fa-trophy mr-1"></i> Finaller
+                    </button>
+                </div>
+
+                <!-- GRUP İÇERİĞİ -->
+                <div v-if="activeGroup && activeGroupId !== 'finals'" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- Sol Kolon: Fikstür -->
+                    <div class="lg:col-span-2 space-y-6">
+                        <!-- Maç Ekleme -->
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                            <div class="flex justify-between items-center mb-4">
+                                <h2 class="text-lg font-bold text-gray-800">{{ activeGroup.name }} - Yeni Maç</h2>
+                                <button @click="removeCurrentGroup" class="text-xs text-red-500 bg-red-50 px-2 py-1 rounded hover:bg-red-100 border border-red-100"><i class="fa-solid fa-trash mr-1"></i>Grubu Sil</button>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">EV SAHİBİ</label>
+                                    <select v-model="newMatch.home" class="w-full border rounded-lg p-2 bg-gray-50 focus:ring-2 focus:ring-blue-500">
+                                        <option value="">Seçiniz...</option>
+                                        <option v-for="team in activeGroup.teams" :value="team.name">{{ team.name }}</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">DEPLASMAN</label>
+                                    <select v-model="newMatch.away" class="w-full border rounded-lg p-2 bg-gray-50 focus:ring-2 focus:ring-blue-500">
+                                        <option value="">Seçiniz...</option>
+                                        <option v-for="team in activeGroup.teams" :value="team.name">{{ team.name }}</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">TARİH (İsteğe Bağlı)</label>
+                                    <input type="date" v-model="newMatch.date" class="w-full border rounded-lg p-2 bg-gray-50 focus:ring-2 focus:ring-blue-500">
+                                </div>
+                                <button @click="addMatch(activeGroup)" class="bg-blue-600 text-white h-[42px] rounded-lg font-bold hover:bg-blue-700 shadow flex justify-center items-center gap-2">
+                                    <i class="fa-solid fa-plus"></i> EKLE
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Fikstür Listesi -->
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                            <div class="p-4 bg-gray-50 border-b font-bold text-gray-700 flex justify-between items-center">
+                                <span>Grup Maçları</span>
+                            </div>
+                            <div class="divide-y max-h-[600px] overflow-y-auto">
+                                <div v-for="match in sortedMatches" :key="match.id" class="p-4 flex items-center justify-between hover:bg-gray-50 transition">
+                                    <div class="w-[35%] text-right font-bold text-gray-800 text-lg">{{ match.home }}</div>
+                                    <div class="flex flex-col items-center px-4 w-[30%]">
+                                        <span v-if="match.date" class="text-xs text-gray-400 font-medium mb-1"><i class="fa-regular fa-calendar mr-1"></i>{{ formatDate(match.date) }}</span>
+                                        <span v-else class="text-[10px] text-gray-400 font-medium mb-1 border px-2 rounded-full bg-white">Tarihsiz</span>
+                                        <div v-if="match.isPlayed" class="bg-blue-900 text-white px-4 py-1 rounded-lg font-black text-xl shadow-inner">
+                                            {{ match.homeScore }} - {{ match.awayScore }}
+                                        </div>
+                                        <div v-else class="text-gray-300 font-black italic bg-gray-100 px-3 rounded">VS</div>
+                                    </div>
+                                    <div class="w-[35%] text-left font-bold text-gray-800 text-lg">{{ match.away }}</div>
+                                    <div class="flex gap-2 ml-4">
+                                        <button @click="openResultModal(match)" class="bg-blue-100 text-blue-700 hover:bg-blue-200 p-2 rounded-lg transition" title="Sonuç Gir/Düzenle">
+                                            <i class="fa-solid" :class="match.isPlayed ? 'fa-pen-to-square' : 'fa-check-to-slot'"></i>
+                                        </button>
+                                        <button @click="deleteMatch(match.id, activeGroup)" class="bg-red-50 text-red-500 hover:bg-red-100 p-2 rounded-lg transition" title="Sil"><i class="fa-solid fa-trash"></i></button>
+                                    </div>
+                                </div>
+                                <div v-if="sortedMatches.length === 0" class="p-10 text-center text-gray-400 italic">Bu grupta henüz maç planlanmadı.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sağ Kolon: Puan Durumu ve Takımlar -->
+                    <div class="space-y-6">
+                        <!-- Puan Durumu -->
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                            <div class="p-4 bg-blue-800 text-white font-bold flex justify-between items-center">
+                                <span><i class="fa-solid fa-list-ol mr-2"></i>Puan Durumu</span>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs">
+                                    <thead class="bg-gray-100 text-gray-600">
+                                        <tr>
+                                            <th class="p-2 text-left">TAKIM</th>
+                                            <th class="p-2 text-center" title="Oynanan">O</th>
+                                            <th class="p-2 text-center" title="Galibiyet">G</th>
+                                            <th class="p-2 text-center" title="Beraberlik">B</th>
+                                            <th class="p-2 text-center" title="Mağlubiyet">M</th>
+                                            <th class="p-2 text-center" title="Averaj">AV</th>
+                                            <th class="p-2 text-center font-bold text-blue-800">P</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <tr v-for="(s, idx) in standings" :class="{'bg-green-50': idx < 2}">
+                                            <td class="p-2 font-bold">{{ s.name }}</td>
+                                            <td class="p-2 text-center">{{ s.played }}</td>
+                                            <td class="p-2 text-center">{{ s.win }}</td>
+                                            <td class="p-2 text-center">{{ s.draw }}</td>
+                                            <td class="p-2 text-center">{{ s.loss }}</td>
+                                            <td class="p-2 text-center font-medium" :class="s.gd > 0 ? 'text-green-600' : (s.gd < 0 ? 'text-red-500' : '')">{{ s.gd > 0 ? '+'+s.gd : s.gd }}</td>
+                                            <td class="p-2 text-center font-black text-sm text-blue-900">{{ s.points }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Takım Yönetimi -->
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                            <h3 class="font-bold text-gray-800 mb-4 border-b pb-2"><i class="fa-solid fa-users mr-2"></i>Takımlar & Oyuncular</h3>
+                            <div class="space-y-4 max-h-[400px] overflow-y-auto pr-2">
+                                <div v-for="team in activeGroup.teams" :key="team.name" class="bg-gray-50 p-3 rounded-lg border border-gray-200 shadow-sm">
+                                    <div class="flex justify-between items-center mb-2">
+                                        <span class="font-black text-blue-800">{{ team.name }}</span>
+                                        <button @click="removeTeam(team.name)" class="text-[10px] text-red-500 font-bold hover:underline">Takımı Sil</button>
+                                    </div>
+                                    <div class="flex flex-wrap gap-1 mb-2">
+                                        <span v-for="(p, pi) in team.players" class="bg-white border border-gray-300 text-xs px-2 py-1 rounded-md flex items-center gap-2 shadow-sm">
+                                            {{ p }} <i @click="removePlayer(team.name, pi)" class="fa-solid fa-xmark text-red-500 cursor-pointer hover:scale-125 transition"></i>
+                                        </span>
+                                    </div>
+                                    <div class="flex gap-1 mt-2">
+                                        <input type="text" placeholder="Yeni oyuncu..." 
+                                            @keyup.enter="addPlayer(team.name, $event.target.value); $event.target.value=''"
+                                            class="flex-1 text-xs border rounded p-1.5 focus:border-blue-500 outline-none">
+                                        <button @click="addPlayer(team.name, $event.target.previousElementSibling.value); $event.target.previousElementSibling.value=''" class="bg-blue-600 text-white px-2 rounded hover:bg-blue-700 text-xs font-bold">+</button>
+                                    </div>
+                                </div>
+                                <div class="pt-2 border-t mt-2">
+                                    <div class="flex gap-2">
+                                        <input type="text" v-model="newTeamName" @keyup.enter="addTeam" placeholder="Yeni Takım (Örn: 4-A)" class="flex-1 border rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                                        <button @click="addTeam" class="bg-gray-800 text-white px-4 rounded-lg text-sm font-bold hover:bg-gray-900 transition"><i class="fa-solid fa-plus"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- FİNALLER İÇERİĞİ -->
+                <div v-if="activeGroupId === 'finals'" class="max-w-4xl mx-auto space-y-6">
+                    <div class="bg-gradient-to-r from-yellow-400 to-yellow-500 p-6 rounded-xl shadow text-black flex justify-between items-center">
+                        <div>
+                            <h2 class="text-2xl font-black italic">{{ activeGrade }}. Sınıflar Finalleri</h2>
+                        </div>
+                        <button @click="autoFillSemiFinals" class="bg-black text-white px-4 py-2 rounded-lg font-bold shadow hover:bg-gray-800 transition flex items-center gap-2 text-sm">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Eşleşmeleri Otomatik Doldur
+                        </button>
+                    </div>
+
+                    <div class="grid gap-6">
+                        <div v-for="(match, key) in currentGradeData.knockouts" :key="key" class="bg-white rounded-xl shadow-sm border-2 overflow-hidden" :class="key==='final' ? 'border-yellow-400' : 'border-gray-200'">
+                            <div class="p-3 border-b font-black flex justify-between items-center" :class="key==='final' ? 'bg-yellow-400 text-black text-xl' : 'bg-gray-100 text-gray-700'">
+                                <span>{{ getKnockoutTitle(key) }}</span>
+                            </div>
+                            
+                            <div class="p-6 flex flex-col items-center">
+                                <div class="flex w-full items-center justify-between mb-4">
+                                    <div class="w-1/3">
+                                        <select v-model="match.home" class="w-full border rounded p-2 font-bold text-center text-lg focus:ring-2 focus:ring-blue-500 outline-none bg-gray-50">
+                                            <option value="">Takım Seç</option>
+                                            <option v-for="t in allTeamsInGrade" :value="t">{{ t }}</option>
+                                        </select>
+                                    </div>
+                                    
+                                    <div class="flex flex-col items-center px-4 w-1/3">
+                                        <input type="date" v-model="match.date" class="text-xs border rounded p-1 mb-2 text-center text-gray-500">
+                                        <div v-if="match.isPlayed" class="bg-blue-900 text-white px-6 py-2 rounded-xl font-black text-3xl shadow-inner">
+                                            {{ match.homeScore }} - {{ match.awayScore }}
+                                        </div>
+                                        <div v-else class="text-gray-300 font-black italic text-xl bg-gray-100 px-4 py-1 rounded">VS</div>
+                                    </div>
+
+                                    <div class="w-1/3">
+                                        <select v-model="match.away" class="w-full border rounded p-2 font-bold text-center text-lg focus:ring-2 focus:ring-blue-500 outline-none bg-gray-50">
+                                            <option value="">Takım Seç</option>
+                                            <option v-for="t in allTeamsInGrade" :value="t">{{ t }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex gap-4">
+                                    <button v-if="match.home && match.away" @click="openResultModal(match, true)" class="bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 shadow-md transition">
+                                        <i class="fa-solid" :class="match.isPlayed ? 'fa-pen-to-square' : 'fa-check-to-slot'"></i> Sonucu Gir
+                                    </button>
+                                    <button v-if="match.isPlayed" @click="clearKnockoutMatch(match)" class="text-red-500 font-bold px-4 py-2 hover:bg-red-50 rounded-lg">Temizle</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PAYLAŞIM MERKEZİ (INSTAGRAM) -->
+            <div v-if="activeGrade === 'insta'" class="flex flex-col items-center max-w-6xl mx-auto">
+                
+                <!-- Kontrol Paneli -->
+                <div class="bg-white p-6 rounded-2xl w-full mb-8 shadow-sm border border-gray-200 flex flex-wrap gap-4 items-end">
+                    <div class="flex-1 min-w-[150px]">
+                        <label class="block text-xs font-bold text-gray-500 mb-1">SINIF SEVİYESİ</label>
+                        <select v-model="instaOptions.grade" class="w-full border rounded-lg p-2 font-bold focus:ring-2 focus:ring-blue-500">
+                            <option v-for="grade in Object.keys(db)" :value="grade">{{ grade }}. Sınıflar</option>
+                        </select>
+                    </div>
+                    
+                    <div class="flex-1 min-w-[200px]">
+                        <label class="block text-xs font-bold text-gray-500 mb-1">PAYLAŞIM İÇERİĞİ</label>
+                        <select v-model="instaOptions.type" class="w-full border rounded-lg p-2 font-bold focus:ring-2 focus:ring-blue-500">
+                            <option value="standings">Puan Durumu</option>
+                            <option value="matches">Sonuçlar ve Fikstür</option>
+                            <option value="knockouts">Finaller Ağacı</option>
+                            <option value="scorers">Gol Krallığı (Tüm Sınıf)</option>
+                        </select>
+                    </div>
+                    
+                    <div v-if="instaOptions.type === 'standings' || instaOptions.type === 'matches'" class="flex-1 min-w-[150px]">
+                        <label class="block text-xs font-bold text-gray-500 mb-1">GRUP SEÇİMİ</label>
+                        <select v-model="instaOptions.groupId" class="w-full border rounded-lg p-2 font-bold focus:ring-2 focus:ring-blue-500">
+                            <option v-for="g in (db[instaOptions.grade] ? db[instaOptions.grade].groups : [])" :value="g.id">{{ g.name }}</option>
+                        </select>
+                    </div>
+                    
+                    <div class="flex-1 min-w-[200px]">
+                        <label class="block text-xs font-bold text-gray-500 mb-1">BOYUT & İNDİR</label>
+                        <div class="flex gap-2">
+                            <select v-model="instaOptions.format" class="w-1/2 border rounded-lg p-2 font-bold focus:ring-2 focus:ring-blue-500 bg-gray-50">
+                                <option value="post">Kare Post</option>
+                                <option value="story">Hikaye</option>
+                            </select>
+                            <button @click="downloadPNG" class="w-1/2 bg-green-600 text-white rounded-lg font-bold hover:bg-green-700 shadow-md flex justify-center items-center gap-1" :disabled="isDownloading" :class="{'opacity-50 cursor-not-allowed': isDownloading}">
+                                <i v-if="!isDownloading" class="fa-solid fa-download"></i>
+                                <i v-else class="fa-solid fa-spinner fa-spin"></i>
+                                İNDİR
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Önizleme Alanı -->
+                <p class="text-gray-400 font-bold mb-2">Görsel Önizlemesi</p>
+                
+                <div class="export-wrapper" :style="{ transform: instaOptions.format === 'post' ? 'scale(0.55)' : 'scale(0.40)', height: instaOptions.format === 'post' ? '600px' : '770px' }">
+                    
+                    <!-- html2canvas Capture Area -->
+                    <div id="insta-export-area" class="insta-capture-area flex flex-col" :class="instaOptions.format" :style="{ background: currentThemeObj.bgGradient, color: currentThemeObj.textColor }">
+                        <i class="fa-solid fa-trophy insta-bg-icon"></i>
+                        
+                        <!-- Header -->
+                        <div class="p-12 flex justify-between items-center z-10 border-b-4 border-white/10 bg-black/20">
+                            <div>
+                                <h1 class="text-6xl font-black tracking-tighter drop-shadow-lg" :style="{ color: currentThemeObj.titleColor }">KEMER İLKOKULU</h1>
+                                <div class="text-3xl font-black px-4 py-1 inline-block mt-2 rounded shadow uppercase" :style="{ backgroundColor: currentThemeObj.accentBg, color: currentThemeObj.accentText }">
+                                    {{ instaOptions.grade }}. SINIFLAR TURNUVASI
+                                </div>
+                            </div>
+                            <img src="logo.png" class="h-40 w-40 object-contain bg-white rounded-full p-2 border-4 shadow-2xl" :style="{ borderColor: currentThemeObj.titleColor }" onerror="this.src='https://via.placeholder.com/160?text=LOGO'">
+                        </div>
+
+                        <!-- İÇERİK 1: PUAN DURUMU -->
+                        <div v-if="instaOptions.type === 'standings'" class="flex-1 p-12 z-10 flex flex-col">
+                            <div class="text-center mb-8">
+                                <h2 class="text-5xl font-black uppercase tracking-widest" :style="{ color: currentThemeObj.titleColor }">{{ getGroupName(instaOptions.grade, instaOptions.groupId) }} PUAN DURUMU</h2>
+                            </div>
+                            <div class="bg-black/30 backdrop-blur-md rounded-3xl p-8 border border-white/20 flex-1 shadow-2xl">
+                                <table class="w-full text-3xl">
+                                    <thead class="text-left opacity-80 border-b-2 border-white/20">
+                                        <tr>
+                                            <th class="pb-4">TAKIM</th>
+                                            <th class="pb-4 text-center">O</th>
+                                            <th class="pb-4 text-center">G</th>
+                                            <th class="pb-4 text-center">B</th>
+                                            <th class="pb-4 text-center">M</th>
+                                            <th class="pb-4 text-center">AV</th>
+                                            <th class="pb-4 text-center font-black" :style="{ color: currentThemeObj.titleColor }">P</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-white/10">
+                                        <tr v-for="(s, i) in getStandingsById(instaOptions.grade, instaOptions.groupId)" :class="i < 2 ? 'font-bold bg-white/10' : ''" :style="{ color: i < 2 ? currentThemeObj.titleColor : currentThemeObj.textColor }">
+                                            <td class="py-5 flex items-center gap-4"><span class="bg-black/40 w-10 h-10 rounded-full flex items-center justify-center text-xl text-white">{{ i+1 }}</span> {{ s.name }}</td>
+                                            <td class="py-5 text-center">{{ s.played }}</td>
+                                            <td class="py-5 text-center">{{ s.win }}</td>
+                                            <td class="py-5 text-center">{{ s.draw }}</td>
+                                            <td class="py-5 text-center">{{ s.loss }}</td>
+                                            <td class="py-5 text-center">{{ s.gd > 0 ? '+'+s.gd : s.gd }}</td>
+                                            <td class="py-5 text-center text-5xl font-black" :style="{ color: currentThemeObj.titleColor }">{{ s.points }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- İÇERİK 2: SONUÇLAR VE FİKSTÜR -->
+                        <div v-if="instaOptions.type === 'matches'" class="flex-1 p-10 z-10 flex flex-col">
+                            <div class="text-center mb-6">
+                                <h2 class="text-4xl font-black uppercase tracking-widest" :style="{ color: currentThemeObj.titleColor }">{{ getGroupName(instaOptions.grade, instaOptions.groupId) }} MAÇLARI</h2>
+                            </div>
+                            <div class="flex gap-6 flex-1 h-full" :class="instaOptions.format === 'story' ? 'flex-col' : 'flex-row'">
+                                <!-- Sonuçlar (Played) -->
+                                <div class="flex-1 bg-black/30 backdrop-blur-md rounded-3xl p-6 border border-white/20 flex flex-col">
+                                    <h3 class="text-2xl font-bold mb-4 text-center opacity-80 border-b border-white/20 pb-2">SONUÇLAR</h3>
+                                    <div class="space-y-4 overflow-hidden flex-1">
+                                        <div v-for="m in getGroupMatches(instaOptions.grade, instaOptions.groupId).played.slice(0, 6)" class="bg-white/10 rounded-xl p-4 flex justify-between items-center text-2xl font-bold border border-white/5">
+                                            <span class="w-5/12 text-right truncate">{{ m.home }}</span>
+                                            <span class="px-4 py-1 rounded-lg min-w-[90px] text-center shadow-md mx-2 text-3xl font-black" :style="{ backgroundColor: currentThemeObj.accentBg, color: currentThemeObj.accentText }">
+                                                {{ m.homeScore }} - {{ m.awayScore }}
+                                            </span>
+                                            <span class="w-5/12 text-left truncate">{{ m.away }}</span>
+                                        </div>
+                                        <div v-if="getGroupMatches(instaOptions.grade, instaOptions.groupId).played.length === 0" class="text-center italic opacity-50 mt-10 text-xl">Henüz maç oynanmadı.</div>
+                                    </div>
+                                </div>
+                                <!-- Fikstür (Upcoming) -->
+                                <div class="flex-1 bg-black/30 backdrop-blur-md rounded-3xl p-6 border border-white/20 flex flex-col">
+                                    <h3 class="text-2xl font-bold mb-4 text-center opacity-80 border-b border-white/20 pb-2">SIRADAKİ MAÇLAR</h3>
+                                    <div class="space-y-4 overflow-hidden flex-1">
+                                        <div v-for="m in getGroupMatches(instaOptions.grade, instaOptions.groupId).upcoming.slice(0, 6)" class="bg-black/40 rounded-xl p-4 flex justify-between items-center text-2xl font-bold border border-white/5">
+                                            <span class="w-[40%] text-right truncate">{{ m.home }}</span>
+                                            <div class="flex flex-col items-center w-[20%]">
+                                                <span class="text-sm opacity-60 font-normal mb-1">{{ m.date ? formatDate(m.date) : 'Tarihsiz' }}</span>
+                                                <span class="text-xl italic opacity-70">VS</span>
+                                            </div>
+                                            <span class="w-[40%] text-left truncate">{{ m.away }}</span>
+                                        </div>
+                                        <div v-if="getGroupMatches(instaOptions.grade, instaOptions.groupId).upcoming.length === 0" class="text-center italic opacity-50 mt-10 text-xl">Planlanmış maç bulunmuyor.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- İÇERİK 3: FİNALLER -->
+                        <div v-if="instaOptions.type === 'knockouts'" class="flex-1 p-12 z-10 flex flex-col">
+                            <div class="text-center mb-8">
+                                <h2 class="text-5xl font-black uppercase tracking-widest" :style="{ color: currentThemeObj.titleColor }">FİNAL EŞLEŞMELERİ</h2>
+                            </div>
+                            <div class="flex-1 flex flex-col gap-6">
+                                <!-- Yarı Finaller -->
+                                <div class="grid grid-cols-2 gap-6">
+                                    <div v-for="key in ['semi1', 'semi2']" class="bg-black/30 backdrop-blur-md rounded-3xl p-6 border border-white/20 text-center">
+                                        <div class="text-xl font-bold mb-4 uppercase" :style="{ color: currentThemeObj.titleColor }">{{ getKnockoutTitle(key) }}</div>
+                                        <div class="flex justify-between items-center text-3xl font-black">
+                                            <span class="w-1/3 text-right">{{ db[instaOptions.grade].knockouts[key].home || 'Belirlenmedi' }}</span>
+                                            <span class="bg-black/50 px-4 py-2 rounded-xl border border-white/10 min-w-[120px]" :style="{ color: db[instaOptions.grade].knockouts[key].isPlayed ? currentThemeObj.titleColor : '#fff' }">
+                                                {{ db[instaOptions.grade].knockouts[key].isPlayed ? `${db[instaOptions.grade].knockouts[key].homeScore} - ${db[instaOptions.grade].knockouts[key].awayScore}` : 'VS' }}
+                                            </span>
+                                            <span class="w-1/3 text-left">{{ db[instaOptions.grade].knockouts[key].away || 'Belirlenmedi' }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- 3.lük -->
+                                <div class="bg-black/30 backdrop-blur-md rounded-3xl p-6 border border-white/20 text-center w-3/4 mx-auto mt-4">
+                                    <div class="text-xl font-bold mb-4 uppercase opacity-80">{{ getKnockoutTitle('third') }}</div>
+                                    <div class="flex justify-between items-center text-3xl font-black">
+                                        <span class="w-1/3 text-right">{{ db[instaOptions.grade].knockouts.third.home || 'Belirlenmedi' }}</span>
+                                        <span class="bg-black/50 px-4 py-2 rounded-xl min-w-[120px]">
+                                            {{ db[instaOptions.grade].knockouts.third.isPlayed ? `${db[instaOptions.grade].knockouts.third.homeScore} - ${db[instaOptions.grade].knockouts.third.awayScore}` : 'VS' }}
+                                        </span>
+                                        <span class="w-1/3 text-left">{{ db[instaOptions.grade].knockouts.third.away || 'Belirlenmedi' }}</span>
+                                    </div>
+                                </div>
+                                <!-- Final -->
+                                <div class="rounded-3xl p-8 border-4 text-center mt-auto shadow-2xl" :style="{ backgroundColor: currentThemeObj.accentBg, borderColor: currentThemeObj.titleColor, color: currentThemeObj.accentText }">
+                                    <div class="text-2xl font-black mb-6 uppercase flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-trophy"></i> {{ getKnockoutTitle('final') }} <i class="fa-solid fa-trophy"></i>
+                                    </div>
+                                    <div class="flex justify-between items-center text-5xl font-black">
+                                        <span class="w-1/3 text-right">{{ db[instaOptions.grade].knockouts.final.home || 'Belirlenmedi' }}</span>
+                                        <span class="bg-black/20 px-6 py-3 rounded-2xl min-w-[150px] shadow-inner">
+                                            {{ db[instaOptions.grade].knockouts.final.isPlayed ? `${db[instaOptions.grade].knockouts.final.homeScore} - ${db[instaOptions.grade].knockouts.final.awayScore}` : 'VS' }}
+                                        </span>
+                                        <span class="w-1/3 text-left">{{ db[instaOptions.grade].knockouts.final.away || 'Belirlenmedi' }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- İÇERİK 4: GOL KRALLIĞI -->
+                        <div v-if="instaOptions.type === 'scorers'" class="flex-1 p-12 z-10 flex flex-col items-center">
+                            <div class="text-center mb-10 w-full">
+                                <h2 class="text-5xl font-black uppercase tracking-widest" :style="{ color: currentThemeObj.titleColor }"><i class="fa-solid fa-shoe-prints mr-4"></i>GOL KRALLIĞI</h2>
+                            </div>
+                            
+                            <!-- İlk 1 -->
+                            <div v-if="getTopScorersByGrade(instaOptions.grade)[0]" class="p-8 rounded-3xl shadow-2xl w-3/4 text-center mb-8 border-4 border-white/20" :style="{ backgroundColor: currentThemeObj.accentBg, color: currentThemeObj.accentText }">
+                                <i class="fa-solid fa-crown text-6xl drop-shadow-md mb-4"></i>
+                                <div class="text-6xl font-black uppercase tracking-wider">{{ getTopScorersByGrade(instaOptions.grade)[0].playerName }}</div>
+                                <div class="text-2xl font-bold opacity-80 mt-1">{{ getTopScorersByGrade(instaOptions.grade)[0].team }}</div>
+                                <div class="text-7xl font-black mt-6 drop-shadow-md">{{ getTopScorersByGrade(instaOptions.grade)[0].goals }} GOL</div>
+                            </div>
+
+                            <!-- Diğerleri -->
+                            <div class="bg-black/30 backdrop-blur-md rounded-3xl p-8 border border-white/20 w-full flex-1">
+                                <div class="grid grid-cols-2 gap-x-12 gap-y-4">
+                                    <div v-for="(scorer, index) in getTopScorersByGrade(instaOptions.grade).slice(1, 11)" class="flex justify-between items-center text-2xl border-b border-white/10 pb-3">
+                                        <div class="flex items-center gap-3">
+                                            <span class="opacity-50 font-black text-xl w-6">{{ index + 2 }}.</span>
+                                            <span class="font-bold">{{ scorer.playerName }}</span>
+                                            <span class="text-lg opacity-70">({{ scorer.team }})</span>
+                                        </div>
+                                        <span class="font-black" :style="{ color: currentThemeObj.titleColor }">{{ scorer.goals }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Footer -->
+                        <div class="p-6 text-center text-xl border-t border-white/10 z-10 flex justify-center items-center gap-4 bg-black/40 text-white/70">
+                            <i class="fa-solid fa-futbol text-2xl" :style="{ color: currentThemeObj.titleColor }"></i>
+                            <span class="font-bold tracking-widest">SPOR DOSTLUKTUR, KARDEŞLİKTİR!</span>
+                            <i class="fa-solid fa-futbol text-2xl" :style="{ color: currentThemeObj.titleColor }"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAÇ SONUCU GİRİŞ MODALI -->
+        <div v-if="editingMatch" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-3xl shadow-2xl max-w-xl w-full p-8 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-3 bg-gradient-to-r from-blue-600 to-purple-600"></div>
+                <div class="text-center mb-8 pt-2">
+                    <h2 class="text-2xl font-black text-gray-800">MAÇ SONUCU</h2>
+                    <p class="text-gray-500 font-medium">{{ activeGroupId === 'finals' ? getKnockoutTitle(editingMatchKey) : activeGroup.name }}</p>
+                </div>
+                <div class="flex items-center justify-around mb-8">
+                    <div class="text-center w-1/3">
+                        <div class="font-black text-xl mb-3 text-blue-900">{{ editingMatch.home }}</div>
+                        <input type="number" min="0" v-model="modalData.homeScore" class="w-24 h-24 text-5xl text-center font-black border-4 border-gray-200 rounded-2xl focus:border-blue-600 outline-none bg-gray-50">
+                    </div>
+                    <div class="text-4xl font-black text-gray-300">-</div>
+                    <div class="text-center w-1/3">
+                        <div class="font-black text-xl mb-3 text-blue-900">{{ editingMatch.away }}</div>
+                        <input type="number" min="0" v-model="modalData.awayScore" class="w-24 h-24 text-5xl text-center font-black border-4 border-gray-200 rounded-2xl focus:border-blue-600 outline-none bg-gray-50">
+                    </div>
+                </div>
+                <!-- Golcüler -->
+                <div class="bg-blue-50 p-5 rounded-2xl mb-8 border border-blue-100">
+                    <h3 class="text-sm font-black mb-4 text-blue-900 flex items-center gap-2 border-b border-blue-200 pb-2"><i class="fa-solid fa-shoe-prints text-blue-600"></i> GOLLERİ ATANLAR</h3>
+                    <div class="grid grid-cols-2 gap-6">
+                        <div>
+                            <select id="homeS" class="w-full text-xs border border-gray-300 p-2 rounded-lg mb-2 focus:ring-1 focus:ring-blue-500 bg-white">
+                                <option value="">{{ editingMatch.home }} Oyuncu Seç</option>
+                                <option v-for="p in getPlayersFromTeamGlobal(editingMatch.home)" :value="p">{{ p }}</option>
+                            </select>
+                            <button @click="addGoal(editingMatch.home, 'homeS')" class="w-full text-xs bg-green-600 text-white py-1.5 rounded-lg font-bold hover:bg-green-700 shadow-sm transition"><i class="fa-solid fa-plus mr-1"></i>EKLE</button>
+                            <div class="mt-3 space-y-1">
+                                <div v-for="(g, gi) in modalData.scorers.filter(s => s.team === editingMatch.home)" class="text-[11px] font-bold bg-white p-1.5 rounded border flex justify-between items-center shadow-sm">
+                                    <span class="truncate pr-2"><i class="fa-solid fa-futbol text-gray-400 mr-1"></i>{{ g.playerName }}</span>
+                                    <button @click="removeGoal(gi, editingMatch.home)" class="text-red-500 hover:text-red-700 px-1"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <select id="awayS" class="w-full text-xs border border-gray-300 p-2 rounded-lg mb-2 focus:ring-1 focus:ring-blue-500 bg-white">
+                                <option value="">{{ editingMatch.away }} Oyuncu Seç</option>
+                                <option v-for="p in getPlayersFromTeamGlobal(editingMatch.away)" :value="p">{{ p }}</option>
+                            </select>
+                            <button @click="addGoal(editingMatch.away, 'awayS')" class="w-full text-xs bg-green-600 text-white py-1.5 rounded-lg font-bold hover:bg-green-700 shadow-sm transition"><i class="fa-solid fa-plus mr-1"></i>EKLE</button>
+                            <div class="mt-3 space-y-1">
+                                <div v-for="(g, gi) in modalData.scorers.filter(s => s.team === editingMatch.away)" class="text-[11px] font-bold bg-white p-1.5 rounded border flex justify-between items-center shadow-sm">
+                                    <span class="truncate pr-2"><i class="fa-solid fa-futbol text-gray-400 mr-1"></i>{{ g.playerName }}</span>
+                                    <button @click="removeGoal(gi, editingMatch.away)" class="text-red-500 hover:text-red-700 px-1"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex gap-4">
+                    <button @click="editingMatch = null" class="flex-1 py-3 font-bold text-gray-500 hover:bg-gray-100 rounded-xl transition border border-gray-200">İPTAL</button>
+                    <button @click="saveMatchResult" class="flex-1 py-3 font-black bg-blue-700 text-white rounded-xl shadow-lg hover:bg-blue-800 transition">KAYDET</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        const createEmptyKnockouts = () => ({
+            semi1: { home: '', away: '', date: '', isPlayed: false, homeScore: null, awayScore: null, scorers: [] },
+            semi2: { home: '', away: '', date: '', isPlayed: false, homeScore: null, awayScore: null, scorers: [] },
+            third: { home: '', away: '', date: '', isPlayed: false, homeScore: null, awayScore: null, scorers: [] },
+            final: { home: '', away: '', date: '', isPlayed: false, homeScore: null, awayScore: null, scorers: [] }
+        });
+
+        // Theme Definitions
+        const themesList = {
+            default: { id: 'default', name: 'Klasik Şampiyon (Lacivert/Sarı)', bgGradient: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', titleColor: '#facc15', accentBg: '#facc15', accentText: '#1e3a8a', textColor: '#ffffff' },
+            champions: { id: 'champions', name: 'Şampiyonlar (Koyu Gece/Gümüş)', bgGradient: 'linear-gradient(135deg, #020617 0%, #1e1b4b 100%)', titleColor: '#e2e8f0', accentBg: '#94a3b8', accentText: '#020617', textColor: '#ffffff' },
+            europa: { id: 'europa', name: 'Avrupa Ligi (Siyah/Turuncu)', bgGradient: 'linear-gradient(135deg, #1c1917 0%, #431407 100%)', titleColor: '#f97316', accentBg: '#ea580c', accentText: '#ffffff', textColor: '#ffffff' },
+            conference: { id: 'conference', name: 'Konferans (Koyu Yeşil/Beyaz)', bgGradient: 'linear-gradient(135deg, #022c22 0%, #064e3b 100%)', titleColor: '#34d399', accentBg: '#10b981', accentText: '#ffffff', textColor: '#ffffff' },
+            worldcup: { id: 'worldcup', name: 'Dünya Kupası (Bordo/Altın)', bgGradient: 'linear-gradient(135deg, #4c0519 0%, #881337 100%)', titleColor: '#fbbf24', accentBg: '#d97706', accentText: '#ffffff', textColor: '#ffffff' }
+        };
+
+        const initialDB = {
+            '3': { theme: 'default', groups: [{ id: 1714900000001, name: 'A GRUBU', teams: [], matches: [] }, { id: 1714900000002, name: 'B GRUBU', teams: [], matches: [] }], knockouts: createEmptyKnockouts() },
+            '4': { theme: 'default', groups: [{ id: 1714900000003, name: 'A GRUBU', teams: [], matches: [] }, { id: 1714900000004, name: 'B GRUBU', teams: [], matches: [] }], knockouts: createEmptyKnockouts() }
+        };
+
+        createApp({
+            data() {
+                return {
+                    db: JSON.parse(JSON.stringify(initialDB)),
+                    themes: themesList,
+                    activeGrade: '4', 
+                    activeGroupId: null,
+                    newMatch: { home: '', away: '', date: '' },
+                    newTeamName: '',
+                    editingMatch: null,
+                    editingMatchKey: null,
+                    isKnockoutEdit: false,
+                    modalData: { homeScore: 0, awayScore: 0, scorers: [] },
+                    
+                    instaOptions: { grade: '4', type: 'standings', groupId: null, format: 'post' },
+                    isDownloading: false
+                }
+            },
+            mounted() {
+                // Migration Logic (v3 -> v4 support)
+                let saved = localStorage.getItem('kemerTurnuvaDB_v4');
+                if (!saved) {
+                    let oldSaved = localStorage.getItem('kemerTurnuvaDB_v3');
+                    if(oldSaved) {
+                        try {
+                            let parsed = JSON.parse(oldSaved);
+                            for(let k in parsed) {
+                                if(!parsed[k].theme) parsed[k].theme = 'default';
+                                if(!parsed[k].knockouts) parsed[k].knockouts = createEmptyKnockouts();
+                            }
+                            saved = JSON.stringify(parsed);
+                        } catch(e){}
+                    }
+                }
+                
+                if (saved) { this.db = JSON.parse(saved); }
+                
+                // Initialize default selection
+                const keys = Object.keys(this.db);
+                if(keys.length > 0) {
+                    if(!this.db[this.activeGrade]) this.activeGrade = keys[0];
+                    if(this.db[this.activeGrade].groups.length > 0) {
+                        this.activeGroupId = this.db[this.activeGrade].groups[0].id;
+                    }
+                    this.instaOptions.grade = this.activeGrade;
+                    this.instaOptions.groupId = this.activeGroupId;
+                }
+            },
+            watch: {
+                db: { handler(newVal) { localStorage.setItem('kemerTurnuvaDB_v4', JSON.stringify(newVal)); }, deep: true },
+                activeGrade(newVal) {
+                    if(newVal !== 'insta' && this.db[newVal] && this.db[newVal].groups.length > 0) {
+                        this.activeGroupId = this.db[newVal].groups[0].id;
+                    }
+                },
+                'instaOptions.grade'(newVal) {
+                    if (this.db[newVal] && this.db[newVal].groups.length > 0) {
+                        this.instaOptions.groupId = this.db[newVal].groups[0].id;
+                    }
+                }
+            },
+            computed: {
+                currentGradeData() { return this.db[this.activeGrade]; },
+                activeGroup() { 
+                    if (this.activeGrade === 'insta' || this.activeGroupId === 'finals' || !this.currentGradeData) return null;
+                    return this.currentGradeData.groups.find(g => g.id === this.activeGroupId);
+                },
+                sortedMatches() {
+                    if (!this.activeGroup) return [];
+                    return [...this.activeGroup.matches].sort((a, b) => {
+                        if(!a.date) return 1; if(!b.date) return -1;
+                        return new Date(a.date) - new Date(b.date);
+                    });
+                },
+                standings() { return this.activeGroup ? this.calculateStandings(this.activeGroup) : []; },
+                allTeamsInGrade() {
+                    let teams = [];
+                    if(this.currentGradeData) this.currentGradeData.groups.forEach(g => g.teams.forEach(t => teams.push(t.name)));
+                    return teams.sort();
+                },
+                currentThemeObj() {
+                    const tId = this.db[this.instaOptions.grade]?.theme || 'default';
+                    return this.themes[tId] || this.themes['default'];
+                }
+            },
+            methods: {
+                addNewGrade() {
+                    const gradeName = prompt("Yeni sınıf seviyesi adını girin (Örn: 5, Öğretmenler, Minikler):");
+                    if (gradeName && gradeName.trim() !== '') {
+                        const name = gradeName.trim();
+                        if(this.db[name]) return alert("Bu isimde bir sınıf/kategori zaten var!");
+                        this.db[name] = { theme: 'default', groups: [{ id: Date.now(), name: 'A GRUBU', teams: [], matches: [] }], knockouts: createEmptyKnockouts() };
+                        this.activeGrade = name;
+                    }
+                },
+                deleteGrade() {
+                    if(Object.keys(this.db).length <= 1) return alert("En az 1 sınıf seviyesi kalmalıdır!");
+                    if(confirm(`${this.activeGrade}. Sınıflar silinecek. Emin misiniz?`)) {
+                        delete this.db[this.activeGrade];
+                        this.activeGrade = Object.keys(this.db)[0];
+                    }
+                },
+                addNewGroup() {
+                    const name = prompt("Grup Adı Giriniz (Örn: C GRUBU):");
+                    if (name) {
+                        const newG = { id: Date.now(), name: name.toUpperCase(), teams: [], matches: [] };
+                        this.currentGradeData.groups.push(newG);
+                        this.activeGroupId = newG.id;
+                    }
+                },
+                removeCurrentGroup() {
+                    if (confirm("Bu grubu silmek istediğinize emin misiniz?")) {
+                        this.currentGradeData.groups = this.currentGradeData.groups.filter(g => g.id !== this.activeGroupId);
+                        this.activeGroupId = this.currentGradeData.groups.length > 0 ? this.currentGradeData.groups[0].id : 'finals';
+                    }
+                },
+                addTeam() {
+                    if (this.newTeamName && this.activeGroup) {
+                        const n = this.newTeamName.trim();
+                        let exists = false;
+                        this.currentGradeData.groups.forEach(g => { if(g.teams.find(t=>t.name===n)) exists = true; });
+                        if(exists) return alert("Bu takım adı bu sınıf seviyesinde zaten kullanılıyor!");
+                        this.activeGroup.teams.push({ name: n, players: [] });
+                        this.newTeamName = '';
+                    }
+                },
+                removeTeam(name) { if (confirm(name + " takımını silmek istiyor musunuz?")) this.activeGroup.teams = this.activeGroup.teams.filter(t => t.name !== name); },
+                addPlayer(teamName, pName) {
+                    const team = this.activeGroup.teams.find(t => t.name === teamName);
+                    if (team && pName && !team.players.includes(pName.trim())) team.players.push(pName.trim());
+                },
+                removePlayer(teamName, idx) {
+                    const team = this.activeGroup.teams.find(t => t.name === teamName);
+                    if (team) team.players.splice(idx, 1);
+                },
+                addMatch(groupRef) {
+                    if (!this.newMatch.home || !this.newMatch.away) return alert("Takımları seçmelisiniz!");
+                    if (this.newMatch.home === this.newMatch.away) return alert("Aynı takım kendisiyle oynayamaz!");
+                    groupRef.matches.push({ id: Date.now(), home: this.newMatch.home, away: this.newMatch.away, date: this.newMatch.date, isPlayed: false, homeScore: null, awayScore: null, scorers: [] });
+                    this.newMatch.home = ''; this.newMatch.away = '';
+                },
+                deleteMatch(id, groupRef) { if(confirm("Maçı silmek istiyor musunuz?")) groupRef.matches = groupRef.matches.filter(m => m.id !== id); },
+                clearKnockoutMatch(matchObj) {
+                    if(confirm("Skoru temizlemek istiyor musunuz?")) { matchObj.isPlayed = false; matchObj.homeScore = null; matchObj.awayScore = null; matchObj.scorers = []; }
+                },
+                openResultModal(match, isKnockout = false) {
+                    this.editingMatch = match; this.isKnockoutEdit = isKnockout;
+                    if(isKnockout) {
+                        const kn = this.currentGradeData.knockouts;
+                        for(let key in kn) { if(kn[key] === match) this.editingMatchKey = key; }
+                    } else { this.editingMatchKey = null; }
+                    this.modalData = { homeScore: match.homeScore || 0, awayScore: match.awayScore || 0, scorers: JSON.parse(JSON.stringify(match.scorers || [])) };
+                },
+                saveMatchResult() {
+                    this.editingMatch.homeScore = parseInt(this.modalData.homeScore) || 0;
+                    this.editingMatch.awayScore = parseInt(this.modalData.awayScore) || 0;
+                    this.editingMatch.scorers = JSON.parse(JSON.stringify(this.modalData.scorers));
+                    this.editingMatch.isPlayed = true;
+                    this.editingMatch = null; this.isKnockoutEdit = false;
+                },
+                getPlayersFromTeamGlobal(teamName) {
+                    let players = [];
+                    const gradeData = this.db[this.activeGrade === 'insta' ? this.instaOptions.grade : this.activeGrade];
+                    if(gradeData) gradeData.groups.forEach(g => { const t = g.teams.find(x => x.name === teamName); if(t) players = t.players; });
+                    return players;
+                },
+                addGoal(team, selectId) {
+                    const p = document.getElementById(selectId).value;
+                    if (p) this.modalData.scorers.push({ team, playerName: p });
+                },
+                removeGoal(idxInFiltered, team) {
+                    let count = -1;
+                    for (let i = 0; i < this.modalData.scorers.length; i++) {
+                        if (this.modalData.scorers[i].team === team) {
+                            count++; if (count === idxInFiltered) { this.modalData.scorers.splice(i, 1); break; }
+                        }
+                    }
+                },
+                calculateStandings(group) {
+                    let s = {};
+                    group.teams.forEach(t => s[t.name] = { name: t.name, played: 0, win: 0, draw: 0, loss: 0, gf: 0, ga: 0, gd: 0, points: 0 });
+                    group.matches.filter(m => m.isPlayed).forEach(m => {
+                        const { home, away, homeScore: hs, awayScore: as } = m;
+                        if (!s[home] || !s[away]) return;
+                        s[home].played++; s[away].played++; s[home].gf += hs; s[home].ga += as; s[away].gf += as; s[away].ga += hs;
+                        if (hs > as) { s[home].win++; s[home].points += 3; s[away].loss++; }
+                        else if (as > hs) { s[away].win++; s[away].points += 3; s[home].loss++; }
+                        else { s[home].draw++; s[away].draw++; s[home].points += 1; s[away].points += 1; }
+                    });
+                    return Object.values(s).map(x => ({ ...x, gd: x.gf - x.ga })).sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf);
+                },
+                autoFillSemiFinals() {
+                    const gData = this.currentGradeData;
+                    if(gData.groups.length < 2) return alert("En az 2 gruba ihtiyacınız var.");
+                    let groupA = gData.groups[0]; let groupB = gData.groups[1];
+                    const stdA = this.calculateStandings(groupA); const stdB = this.calculateStandings(groupB);
+                    if(stdA.length < 2 || stdB.length < 2) return alert("Gruplarda yeterli takım yok.");
+                    if(confirm(`${groupA.name} 1.si ile ${groupB.name} 2.si eşleşecek.\nOnaylıyor musunuz?`)) {
+                        gData.knockouts.semi1.home = stdA[0].name; gData.knockouts.semi1.away = stdB[1].name;
+                        gData.knockouts.semi2.home = stdB[0].name; gData.knockouts.semi2.away = stdA[1].name;
+                    }
+                },
+                getKnockoutTitle(key) {
+                    const titles = { semi1: '1. Yarı Final', semi2: '2. Yarı Final', third: '3.lük Maçı', final: 'Şampiyonluk Maçı' };
+                    return titles[key] || '';
+                },
+                formatDate(d) { return d ? new Date(d).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) : ''; },
+                resetData() {
+                    if (confirm("TÜM VERİLER SİLİNECEK! Emin misiniz? Onaylarsanız sayfayı yenileyin.")) {
+                        localStorage.removeItem('kemerTurnuvaDB_v4'); localStorage.removeItem('kemerTurnuvaDB_v3'); location.reload();
+                    }
+                },
+
+                // INSTAGRAM HELPERS
+                getGroupName(grade, id) {
+                    const g = this.db[grade]?.groups.find(x => x.id === id); return g ? g.name : '';
+                },
+                getStandingsById(grade, id) {
+                    const g = this.db[grade]?.groups.find(x => x.id === id); return g ? this.calculateStandings(g) : [];
+                },
+                getTopScorersByGrade(grade) {
+                    let sc = {}; const gData = this.db[grade];
+                    if(!gData) return [];
+                    gData.groups.forEach(g => {
+                        g.matches.filter(m => m.isPlayed).forEach(m => m.scorers.forEach(p => { const k = p.team + '_' + p.playerName; if (!sc[k]) sc[k] = { ...p, goals: 0 }; sc[k].goals++; }));
+                    });
+                    for(let k in gData.knockouts) {
+                        const m = gData.knockouts[k];
+                        if(m.isPlayed) m.scorers.forEach(p => { const key = p.team + '_' + p.playerName; if (!sc[key]) sc[key] = { ...p, goals: 0 }; sc[key].goals++; });
+                    }
+                    return Object.values(sc).sort((a, b) => b.goals - a.goals);
+                },
+                getGroupMatches(grade, groupId) {
+                    const g = this.db[grade]?.groups.find(x => x.id === groupId);
+                    if(!g) return { played: [], upcoming: [] };
+                    // Sort descending for played (newest first), ascending for upcoming (closest first)
+                    let played = g.matches.filter(m => m.isPlayed).sort((a,b) => new Date(b.date || 0) - new Date(a.date || 0));
+                    let upcoming = g.matches.filter(m => !m.isPlayed).sort((a,b) => new Date(a.date || '9999') - new Date(b.date || '9999'));
+                    return { played, upcoming };
+                },
+                downloadPNG() {
+                    this.isDownloading = true; window.scrollTo(0, 0);
+                    const targetEl = document.getElementById('insta-export-area');
+                    const options = { scale: 2, useCORS: true, backgroundColor: null, logging: false, width: targetEl.offsetWidth, height: targetEl.offsetHeight };
+                    setTimeout(() => {
+                        html2canvas(targetEl, options).then(canvas => {
+                            const link = document.createElement('a');
+                            link.download = `Kemer_Turnuva_${this.instaOptions.grade}_siniflar_${this.instaOptions.type}.png`;
+                            link.href = canvas.toDataURL('image/png');
+                            link.click();
+                            this.isDownloading = false;
+                        }).catch(err => { alert("Hata oluştu."); console.error(err); this.isDownloading = false; });
+                    }, 300);
+                }
+            }
+        }).mount('#app')
+    </script>
+</body>
+</html>
